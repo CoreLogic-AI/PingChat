@@ -1,6 +1,8 @@
 
 import { auth, db } from "./firebase.js";
 
+import { sendToPingAI } from "./ping-ai.js";
+
 import {
   onAuthStateChanged,
   signOut
@@ -65,6 +67,10 @@ let unsubscribeChats = null;
 let unsubscribeMessages = null;
 
 let messageSending = false;
+
+// Ping AI state
+let pingAIMessages = [];
+let aiMessageSending = false;
 
 // ==========================================
 // HELPERS
@@ -143,19 +149,23 @@ async function loadMyProfile() {
       currentUser.displayName ||
       "PingChat User";
 
-    myName.textContent = name;
+    if (myName) {
+      myName.textContent = name;
+    }
 
-    if (currentUserProfile.photoURL) {
-      myAvatar.src = currentUserProfile.photoURL;
-      myAvatar.style.display = "block";
+    if (myAvatar) {
+      if (currentUserProfile.photoURL) {
+        myAvatar.src = currentUserProfile.photoURL;
+        myAvatar.style.display = "block";
 
-      const fallback = myAvatar.parentElement.querySelector(
-        ".avatar-fallback"
-      );
+        const fallback = myAvatar.parentElement?.querySelector(
+          ".avatar-fallback"
+        );
 
-      if (fallback) fallback.style.display = "none";
-    } else {
-      myAvatar.style.display = "none";
+        if (fallback) fallback.style.display = "none";
+      } else {
+        myAvatar.style.display = "none";
+      }
     }
 
   } catch (error) {
@@ -255,8 +265,11 @@ function startChatListener() {
 function renderChatList() {
   if (!listContainer) return;
 
-  // Keep Ping AI at the top.
   listContainer.innerHTML = "";
+
+  // ======================================
+  // PING AI CHAT ITEM
+  // ======================================
 
   const aiChat = document.createElement("div");
 
@@ -282,8 +295,17 @@ function renderChatList() {
     </div>
   `;
 
+  if (activeChatId === "ping-ai") {
+    aiChat.classList.add("active");
+  }
+
   aiChat.addEventListener("click", openAIChat);
+
   listContainer.appendChild(aiChat);
+
+  // ======================================
+  // NORMAL CHAT FILTERING
+  // ======================================
 
   const searchTerm = searchInput?.value.trim().toLowerCase() || "";
 
@@ -314,10 +336,10 @@ function renderChatList() {
     return true;
   });
 
-  if (filteredChats.length === 0) {
-    emptyList.style.display = "flex";
-  } else {
-    emptyList.style.display = "none";
+  if (emptyList) {
+    emptyList.style.display = filteredChats.length === 0
+      ? "flex"
+      : "none";
   }
 
   filteredChats.forEach(chat => {
@@ -395,11 +417,12 @@ function renderChatList() {
 async function openChat(chat) {
   activeChatId = chat.id;
 
-  welcomeScreen.hidden = true;
-  chatView.hidden = false;
+  if (welcomeScreen) welcomeScreen.hidden = true;
+  if (chatView) chatView.hidden = false;
 
   if (window.innerWidth <= 760) {
-    document.querySelector(".app-container").classList.add("chat-open");
+    document.querySelector(".app-container")
+      ?.classList.add("chat-open");
   }
 
   renderChatList();
@@ -461,7 +484,6 @@ async function openChat(chat) {
 
   listenToMessages(chat.id);
 
-  // Reset this user's unread count.
   try {
     await updateDoc(doc(db, "chats", chat.id), {
       [`unreadCount.${currentUser.uid}`]: 0
@@ -483,10 +505,11 @@ function closeChat() {
     unsubscribeMessages = null;
   }
 
-  chatView.hidden = true;
-  welcomeScreen.hidden = false;
+  if (chatView) chatView.hidden = true;
+  if (welcomeScreen) welcomeScreen.hidden = false;
 
-  document.querySelector(".app-container").classList.remove("chat-open");
+  document.querySelector(".app-container")
+    ?.classList.remove("chat-open");
 
   renderChatList();
 }
@@ -543,7 +566,7 @@ function listenToMessages(chatId) {
 }
 
 // ==========================================
-// RENDER MESSAGES
+// RENDER NORMAL MESSAGES
 // ==========================================
 
 function renderMessages(messages) {
@@ -583,7 +606,7 @@ function renderMessages(messages) {
 }
 
 // ==========================================
-// SEND MESSAGE
+// SEND NORMAL MESSAGE
 // ==========================================
 
 async function sendMessage(event) {
@@ -666,7 +689,9 @@ async function sendMessage(event) {
 async function startNewChat() {
   if (!currentUser) return;
 
-  const email = prompt("Enter the email address of the person you want to chat with:");
+  const email = prompt(
+    "Enter the email address of the person you want to chat with:"
+  );
 
   if (!email) return;
 
@@ -745,41 +770,16 @@ async function startNewChat() {
 }
 
 // ==========================================
-// PING AI
+// PING AI - RENDER MESSAGES
 // ==========================================
 
-function openAIChat() {
-  activeChatId = "ping-ai";
+function renderAIMessages() {
+  const area = $("messagesArea");
 
-  welcomeScreen.hidden = true;
-  chatView.hidden = false;
+  if (!area) return;
 
-  if (window.innerWidth <= 760) {
-    document.querySelector(".app-container").classList.add("chat-open");
-  }
-
-  if (unsubscribeMessages) {
-    unsubscribeMessages();
-    unsubscribeMessages = null;
-  }
-
-  chatView.innerHTML = `
-    <header class="conversation-header ai-header">
-      <button class="conversation-back" id="backToChats">
-        <i class="fa-solid fa-arrow-left"></i>
-      </button>
-
-      <div class="conversation-avatar ai-avatar">
-        <i class="fa-solid fa-wand-magic-sparkles"></i>
-      </div>
-
-      <div class="conversation-user">
-        <h3>Ping AI</h3>
-        <span>Your intelligent assistant</span>
-      </div>
-    </header>
-
-    <div class="messages-area ai-messages" id="messagesArea">
+  if (pingAIMessages.length === 0) {
+    area.innerHTML = `
       <div class="ai-welcome">
         <div class="ai-welcome-icon">
           <i class="fa-solid fa-wand-magic-sparkles"></i>
@@ -792,11 +792,160 @@ function openAIChat() {
           Ask me questions, get help, or brainstorm ideas.
         </p>
 
-        <span>AI connection will be added in the next step.</span>
+        <span>I'm here to help you!</span>
+      </div>
+    `;
+
+    return;
+  }
+
+  area.innerHTML = pingAIMessages.map(message => `
+    <div class="message-row ${
+      message.role === "user"
+        ? "message-mine"
+        : "message-theirs"
+    }">
+
+      <div class="message-bubble ${
+        message.role === "assistant"
+          ? "ai-message-bubble"
+          : ""
+      }">
+
+        <p>${escapeHTML(message.content).replace(/\n/g, "<br>")}</p>
+
+        <span class="message-time">
+          ${escapeHTML(message.time || "")}
+        </span>
+
       </div>
     </div>
+  `).join("");
+
+  if (aiMessageSending) {
+    area.insertAdjacentHTML("beforeend", `
+      <div class="message-row message-theirs">
+        <div class="message-bubble ai-message-bubble">
+          <p>
+            <i class="fa-solid fa-circle-notch fa-spin"></i>
+            Ping AI is thinking...
+          </p>
+        </div>
+      </div>
+    `);
+  }
+
+  area.scrollTop = area.scrollHeight;
+}
+
+// ==========================================
+// SEND AI MESSAGE
+// ==========================================
+
+async function sendAIMessage(event) {
+  event.preventDefault();
+
+  if (aiMessageSending) return;
+
+  if (activeChatId !== "ping-ai") return;
+
+  const input = $("messageInput");
+  const text = input?.value.trim();
+
+  if (!text) return;
+
+  aiMessageSending = true;
+
+  pingAIMessages.push({
+    role: "user",
+    content: text,
+    time: formatTime(new Date())
+  });
+
+  input.value = "";
+  input.disabled = true;
+
+  renderAIMessages();
+
+  try {
+    const reply = await sendToPingAI(text);
+
+    pingAIMessages.push({
+      role: "assistant",
+      content: reply,
+      time: formatTime(new Date())
+    });
+
+  } catch (error) {
+    console.error("Ping AI error:", error);
+
+    pingAIMessages.push({
+      role: "assistant",
+      content:
+        "Sorry, I couldn't connect right now. " +
+        (error.message || "Please try again."),
+      time: formatTime(new Date())
+    });
+
+  } finally {
+    aiMessageSending = false;
+
+    // Don't overwrite another chat if the user navigated away.
+    if (activeChatId === "ping-ai") {
+      renderAIMessages();
+
+      const newInput = $("messageInput");
+
+      if (newInput) {
+        newInput.disabled = false;
+        newInput.focus();
+      }
+    }
+  }
+}
+
+// ==========================================
+// OPEN PING AI
+// ==========================================
+
+function openAIChat() {
+  activeChatId = "ping-ai";
+
+  if (welcomeScreen) welcomeScreen.hidden = true;
+  if (chatView) chatView.hidden = false;
+
+  if (window.innerWidth <= 760) {
+    document.querySelector(".app-container")
+      ?.classList.add("chat-open");
+  }
+
+  if (unsubscribeMessages) {
+    unsubscribeMessages();
+    unsubscribeMessages = null;
+  }
+
+  chatView.innerHTML = `
+    <header class="conversation-header ai-header">
+
+      <button class="conversation-back" id="backToChats">
+        <i class="fa-solid fa-arrow-left"></i>
+      </button>
+
+      <div class="conversation-avatar ai-avatar">
+        <i class="fa-solid fa-wand-magic-sparkles"></i>
+      </div>
+
+      <div class="conversation-user">
+        <h3>Ping AI</h3>
+        <span>Your intelligent assistant</span>
+      </div>
+
+    </header>
+
+    <div class="messages-area ai-messages" id="messagesArea"></div>
 
     <form class="message-composer" id="messageForm">
+
       <input
         type="text"
         id="messageInput"
@@ -808,23 +957,18 @@ function openAIChat() {
       <button type="submit" title="Send message">
         <i class="fa-solid fa-paper-plane"></i>
       </button>
+
     </form>
   `;
 
   $("backToChats").addEventListener("click", closeChat);
 
-  // AI backend will be connected separately.
-  $("messageForm").addEventListener("submit", (event) => {
-    event.preventDefault();
+  $("messageForm").addEventListener(
+    "submit",
+    sendAIMessage
+  );
 
-    const input = $("messageInput");
-
-    if (!input.value.trim()) return;
-
-    showStatus("Ping AI's response service has not been connected yet.");
-    input.value = "";
-  });
-
+  renderAIMessages();
   renderChatList();
 }
 
@@ -864,8 +1008,10 @@ if (menuBtn && menuDropdown) {
   });
 
   document.addEventListener("click", (event) => {
-    if (!menuDropdown.contains(event.target) &&
-        !menuBtn.contains(event.target)) {
+    if (
+      !menuDropdown.contains(event.target) &&
+      !menuBtn.contains(event.target)
+    ) {
       menuDropdown.classList.remove("show");
     }
   });
