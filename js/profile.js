@@ -185,18 +185,67 @@ async function loadProfile(user) {
 // 10. UPLOAD IMAGE TO CLOUDINARY
 // ========================================
 
+
 async function uploadProfileImage(file) {
   const formData = new FormData();
 
   formData.append("file", file);
   formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
 
-  const response = await fetch(
-    `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`,
-    {
-      method: "POST",
-      body: formData
+  console.log("Starting Cloudinary upload...");
+  console.log("Cloud name:", CLOUDINARY_CLOUD_NAME);
+  console.log("Upload preset:", CLOUDINARY_UPLOAD_PRESET);
+  console.log("Image size:", file.size);
+
+  const controller = new AbortController();
+
+  const timeout = setTimeout(() => {
+    controller.abort();
+  }, 30000);
+
+  try {
+    const response = await fetch(
+      `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`,
+      {
+        method: "POST",
+        body: formData,
+        signal: controller.signal
+      }
+    );
+
+    const result = await response.json();
+
+    console.log("Cloudinary response:", result);
+
+    if (!response.ok) {
+      throw new Error(
+        result.error?.message || `Cloudinary error: ${response.status}`
+      );
     }
+
+    if (!result.secure_url) {
+      throw new Error("Cloudinary did not return an image URL.");
+    }
+
+    console.log("Image uploaded successfully!");
+
+    return result.secure_url;
+
+  } catch (error) {
+    if (error.name === "AbortError") {
+      throw new Error(
+        "Cloudinary upload timed out. Please check your internet connection."
+      );
+    }
+
+    console.error("Cloudinary upload failed:", error);
+    throw error;
+
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
   );
 
   const result = await response.json();
