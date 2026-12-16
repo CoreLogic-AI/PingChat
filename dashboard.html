@@ -1,0 +1,225 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#111b21">
+  <title>PingChat</title>
+
+  <link rel="stylesheet" href="css/dashboard.css">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet"
+    href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+</head>
+
+<body>
+
+  <div class="app-container">
+
+    <!-- LEFT SIDEBAR -->
+    <aside class="sidebar" id="sidebar">
+
+      <div class="sidebar-top">
+
+        <div class="brand">
+          <div class="brand-icon">
+            <i class="fa-solid fa-comment-dots"></i>
+          </div>
+          <span>PingChat</span>
+        </div>
+
+        <div class="sidebar-actions">
+          <button class="icon-button" id="newChatBtn" title="New chat">
+            <i class="fa-solid fa-square-pen"></i>
+          </button>
+
+          <div class="menu-wrapper">
+            <button class="icon-button" id="menuBtn" title="Menu">
+              <i class="fa-solid fa-ellipsis-vertical"></i>
+            </button>
+
+            <div class="menu-dropdown" id="menuDropdown">
+              <button id="profileBtn">
+                <i class="fa-regular fa-user"></i>
+                Profile
+              </button>
+
+              <button id="settingsBtn">
+                <i class="fa-solid fa-gear"></i>
+                Settings
+              </button>
+
+              <button id="logoutBtn">
+                <i class="fa-solid fa-right-from-bracket"></i>
+                Log out
+              </button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- SEARCH -->
+      <div class="search-container">
+        <div class="search-box">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <input
+            type="text"
+            id="searchInput"
+            placeholder="Search or start a new chat"
+            autocomplete="off"
+          >
+          <button class="search-filter" title="Search filters">
+            <i class="fa-solid fa-sliders"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- FILTERS -->
+      <div class="chat-filters">
+        <button class="filter-chip active" data-filter="all">All</button>
+        <button class="filter-chip" data-filter="unread">Unread</button>
+        <button class="filter-chip" data-filter="favorites">Favorites</button>
+        <button class="filter-chip" data-filter="groups">Groups</button>
+      </div>
+
+      <!-- CHAT LIST -->
+      <div class="chat-list-area">
+
+        <div class="list-heading">
+          <h2 id="listTitle">Chats</h2>
+          <span class="chat-count" id="chatCount"></span>
+        </div>
+
+        <div class="chat-list" id="listContainer">
+
+          <!-- PING AI -->
+          <div class="chat-item ai-chat-item" id="pingAIChat" data-chat-type="ai">
+
+            <div class="chat-avatar ai-avatar">
+              <i class="fa-solid fa-wand-magic-sparkles"></i>
+              <span class="online-indicator"></span>
+            </div>
+
+            <div class="chat-details">
+              <div class="chat-top-row">
+                <h3>Ping AI</h3>
+                <span class="chat-time">AI Assistant</span>
+              </div>
+
+              <div class="chat-bottom-row">
+                <p>Your intelligent assistant</p>
+                <span class="ai-badge">AI</span>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- REAL CHATS WILL LOAD HERE -->
+          <div class="chat-empty" id="emptyList">
+            <i class="fa-regular fa-comments"></i>
+            <p>No conversations yet</p>
+            <span>Start a new chat to connect with people.</span>
+          </div>
+
+        </div>
+
+      </div>
+
+      <!-- SIDEBAR FOOTER -->
+      <div class="sidebar-footer">
+        <button class="my-profile" id="profileQuickBtn">
+
+          <div class="my-avatar">
+            <img id="myAvatar" src="" alt="Profile">
+            <div class="avatar-fallback">
+              <i class="fa-solid fa-user"></i>
+            </div>
+          </div>
+
+          <div class="my-profile-details">
+            <strong id="myName">My Account</strong>
+            <span>My profile</span>
+          </div>
+
+          <i class="fa-solid fa-chevron-right profile-arrow"></i>
+        </button>
+      </div>
+
+    </aside>
+
+    <!-- MAIN CHAT AREA -->
+    <main class="main-area" id="mainArea">
+
+      <!-- WELCOME SCREEN -->
+      <section class="welcome-screen" id="welcomeScreen">
+
+        <div class="welcome-content">
+
+          <div class="welcome-logo">
+            <i class="fa-solid fa-comment-dots"></i>
+          </div>
+
+          <h1>Welcome to PingChat</h1>
+
+          <p>
+            Send and receive messages, connect with friends,
+            and chat with your AI assistant.
+          </p>
+
+          <div class="welcome-features">
+
+            <div class="welcome-feature">
+              <i class="fa-solid fa-lock"></i>
+              <span>Private conversations</span>
+            </div>
+
+            <div class="welcome-feature">
+              <i class="fa-solid fa-bolt"></i>
+              <span>Fast messaging</span>
+            </div>
+
+            <div class="welcome-feature">
+              <i class="fa-solid fa-wand-magic-sparkles"></i>
+              <span>Ping AI assistant</span>
+            </div>
+
+          </div>
+
+          <button class="welcome-new-chat" id="welcomeNewChatBtn">
+            <i class="fa-solid fa-plus"></i>
+            Start a new chat
+          </button>
+
+        </div>
+
+        <div class="welcome-footer">
+          <i class="fa-solid fa-lock"></i>
+          Your conversations belong to you.
+        </div>
+
+      </section>
+
+      <!-- CHAT VIEW WILL BE ADDED LATER -->
+      <section class="chat-view" id="chatView" hidden>
+      </section>
+
+    </main>
+
+  </div>
+
+  <!-- MOBILE EMPTY STATE -->
+  <div class="mobile-empty" id="mobileEmpty" hidden>
+    <p>Select a conversation to start chatting.</p>
+  </div>
+
+  <script type="module" src="js/firebase.js"></script>
+  <script type="module" src="js/dashboard.js"></script>
+
+</body>
+</html>
