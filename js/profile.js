@@ -8,7 +8,7 @@ import {
 import {
   doc,
   getDoc,
-  setDoc,
+  runTransaction,
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 
@@ -20,7 +20,15 @@ const CLOUDINARY_CLOUD_NAME = "oosqb3zj";
 const CLOUDINARY_UPLOAD_PRESET = "pingchat_profiles";
 
 // ========================================
-// 2. HTML ELEMENTS
+// 2. PINGCODE CONFIGURATION
+// ========================================
+
+// Characters that are easy to distinguish.
+// Every PingCode contains 8 random characters.
+const PINGCODE_CHARACTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+// ========================================
+// 3. HTML ELEMENTS
 // ========================================
 
 const $ = (id) => document.getElementById(id);
@@ -38,20 +46,26 @@ const removePhotoBtn = $("removePhoto");
 
 const statusMessage = $("statusMessage");
 
+// Optional PingCode elements.
+// We can add these to profile.html later.
+const pingCodeElement = $("pingCode");
+const copyPingCodeBtn = $("copyPingCode");
+
 // ========================================
-// 3. VARIABLES
+// 4. VARIABLES
 // ========================================
 
 let currentUser = null;
 let selectedImage = null;
 let uploadedPhotoURL = "";
+let currentPingCode = "";
 let isSaving = false;
 
 const DEFAULT_AVATAR =
   "https://ui-avatars.com/api/?name=PingChat&background=e5f5ef&color=075e54&size=200";
 
 // ========================================
-// 4. STATUS MESSAGE
+// 5. STATUS MESSAGE
 // ========================================
 
 function showMessage(message, type = "error") {
@@ -71,7 +85,7 @@ function hideMessage() {
 }
 
 // ========================================
-// 5. BUTTON LOADING
+// 6. BUTTON LOADING
 // ========================================
 
 function setLoading(loading) {
@@ -85,10 +99,60 @@ function setLoading(loading) {
 }
 
 // ========================================
-// 6. IMAGE PREVIEW
+// 7. PINGCODE GENERATION
 // ========================================
 
-profileImage.addEventListener("change", () => {
+function generatePingCode() {
+  const randomValues = new Uint32Array(8);
+  crypto.getRandomValues(randomValues);
+
+  let code = "";
+
+  for (const value of randomValues) {
+    code += PINGCODE_CHARACTERS[
+      value % PINGCODE_CHARACTERS.length
+    ];
+  }
+
+  return `PING-${code}`;
+}
+
+// ========================================
+// 8. DISPLAY PINGCODE
+// ========================================
+
+function displayPingCode(code) {
+  currentPingCode = code;
+
+  if (pingCodeElement) {
+    pingCodeElement.textContent = code;
+  }
+}
+
+// ========================================
+// 9. COPY PINGCODE
+// ========================================
+
+copyPingCodeBtn?.addEventListener("click", async () => {
+  if (!currentPingCode) return;
+
+  try {
+    await navigator.clipboard.writeText(currentPingCode);
+
+    showMessage("PingCode copied successfully!", "success");
+
+  } catch (error) {
+    console.error("PingCode copy error:", error);
+
+    showMessage("Could not copy your PingCode.");
+  }
+});
+
+// ========================================
+// 10. IMAGE PREVIEW
+// ========================================
+
+profileImage?.addEventListener("change", () => {
   const file = profileImage.files?.[0];
 
   if (!file) return;
@@ -120,7 +184,9 @@ profileImage.addEventListener("change", () => {
   const reader = new FileReader();
 
   reader.onload = (event) => {
-    profilePreview.src = event.target.result;
+    if (profilePreview) {
+      profilePreview.src = event.target.result;
+    }
   };
 
   reader.onerror = () => {
@@ -133,30 +199,35 @@ profileImage.addEventListener("change", () => {
 });
 
 // ========================================
-// 7. REMOVE SELECTED PHOTO
+// 11. REMOVE SELECTED PHOTO
 // ========================================
 
-removePhotoBtn.addEventListener("click", () => {
+removePhotoBtn?.addEventListener("click", () => {
   selectedImage = null;
   uploadedPhotoURL = "";
 
-  profileImage.value = "";
-  profilePreview.src = DEFAULT_AVATAR;
+  if (profileImage) profileImage.value = "";
+
+  if (profilePreview) {
+    profilePreview.src = DEFAULT_AVATAR;
+  }
 
   hideMessage();
 });
 
 // ========================================
-// 8. BIO CHARACTER COUNTER
+// 12. BIO CHARACTER COUNTER
 // ========================================
 
-profileBio.addEventListener("input", () => {
-  bioCount.textContent =
-    `${profileBio.value.length}/139`;
+profileBio?.addEventListener("input", () => {
+  if (bioCount) {
+    bioCount.textContent =
+      `${profileBio.value.length}/139`;
+  }
 });
 
 // ========================================
-// 9. LOAD EXISTING PROFILE
+// 13. LOAD EXISTING PROFILE
 // ========================================
 
 async function loadProfile(user) {
@@ -176,6 +247,10 @@ async function loadProfile(user) {
       uploadedPhotoURL =
         data.photoURL || user.photoURL || "";
 
+      currentPingCode = data.pingCode || "";
+
+      displayPingCode(currentPingCode);
+
       profilePreview.src =
         uploadedPhotoURL || DEFAULT_AVATAR;
 
@@ -190,8 +265,10 @@ async function loadProfile(user) {
         uploadedPhotoURL || DEFAULT_AVATAR;
     }
 
-    bioCount.textContent =
-      `${profileBio.value.length}/139`;
+    if (bioCount) {
+      bioCount.textContent =
+        `${profileBio.value.length}/139`;
+    }
 
   } catch (error) {
     console.error("Profile loading error:", error);
@@ -203,7 +280,7 @@ async function loadProfile(user) {
 }
 
 // ========================================
-// 10. UPLOAD IMAGE TO CLOUDINARY
+// 14. UPLOAD IMAGE TO CLOUDINARY
 // ========================================
 
 async function uploadProfileImage(file) {
@@ -211,11 +288,6 @@ async function uploadProfileImage(file) {
 
   formData.append("file", file);
   formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
-
-  console.log("Starting Cloudinary upload...");
-  console.log("Cloud name:", CLOUDINARY_CLOUD_NAME);
-  console.log("Upload preset:", CLOUDINARY_UPLOAD_PRESET);
-  console.log("Image size:", file.size);
 
   const controller = new AbortController();
 
@@ -235,8 +307,6 @@ async function uploadProfileImage(file) {
 
     const result = await response.json();
 
-    console.log("Cloudinary response:", result);
-
     if (!response.ok) {
       throw new Error(
         result.error?.message ||
@@ -245,12 +315,8 @@ async function uploadProfileImage(file) {
     }
 
     if (!result.secure_url) {
-      throw new Error(
-        "Cloudinary did not return an image URL."
-      );
+      throw new Error("Cloudinary did not return an image URL.");
     }
-
-    console.log("Image uploaded successfully!");
 
     return result.secure_url;
 
@@ -261,8 +327,6 @@ async function uploadProfileImage(file) {
       );
     }
 
-    console.error("Cloudinary upload failed:", error);
-
     throw error;
 
   } finally {
@@ -271,10 +335,87 @@ async function uploadProfileImage(file) {
 }
 
 // ========================================
-// 11. SAVE PROFILE
+// 15. SAVE PROFILE AND RESERVE PINGCODE
 // ========================================
 
-profileForm.addEventListener("submit", async (event) => {
+async function saveProfileWithPingCode(profileData) {
+  const userRef = doc(db, "users", currentUser.uid);
+
+  // Try multiple random codes if a collision occurs.
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const candidateCode = generatePingCode();
+
+    const result = await runTransaction(
+      db,
+      async (transaction) => {
+
+        // Read the user's existing profile.
+        const userSnapshot = await transaction.get(userRef);
+
+        const existingData = userSnapshot.exists()
+          ? userSnapshot.data()
+          : {};
+
+        // Keep the existing code permanently.
+        const pingCode = existingData.pingCode || candidateCode;
+
+        const codeRef = doc(db, "pingCodes", pingCode);
+        const codeSnapshot = await transaction.get(codeRef);
+
+        // Another user already owns this code.
+        if (
+          codeSnapshot.exists() &&
+          codeSnapshot.data().uid !== currentUser.uid
+        ) {
+          if (existingData.pingCode) {
+            throw new Error(
+              "Your existing PingCode is already registered to another account. Please contact support."
+            );
+          }
+
+          return null;
+        }
+
+        // Reserve the PingCode for this account.
+        if (!codeSnapshot.exists()) {
+          transaction.set(codeRef, {
+            uid: currentUser.uid,
+            createdAt: serverTimestamp()
+          });
+        }
+
+        // Save profile and PingCode together.
+        transaction.set(
+          userRef,
+          {
+            ...profileData,
+            uid: currentUser.uid,
+            pingCode: pingCode,
+            pingCodeCreatedAt:
+              existingData.pingCodeCreatedAt || serverTimestamp()
+          },
+          { merge: true }
+        );
+
+        return pingCode;
+      }
+    );
+
+    if (result) {
+      return result;
+    }
+  }
+
+  throw new Error(
+    "Could not generate a unique PingCode. Please try again."
+  );
+}
+
+// ========================================
+// 16. SAVE PROFILE FORM
+// ========================================
+
+profileForm?.addEventListener("submit", async (event) => {
   event.preventDefault();
 
   if (isSaving) return;
@@ -320,34 +461,34 @@ profileForm.addEventListener("submit", async (event) => {
       photoURL = await uploadProfileImage(selectedImage);
     }
 
-    // Save profile in Firestore.
-    showMessage("Saving your profile...", "success");
-
-    const userRef = doc(db, "users", currentUser.uid);
-
-    await setDoc(
-      userRef,
-      {
-        uid: currentUser.uid,
-        fullName: fullName,
-        email: currentUser.email || "",
-        photoURL: photoURL || "",
-        bio: bio,
-        isOnline: true,
-        profileCompleted: true,
-        lastSeen: serverTimestamp()
-      },
-      { merge: true }
-    );
-
-    console.log("PingChat profile saved successfully.");
-
     showMessage(
-      "Profile saved successfully! Opening PingChat...",
+      "Creating your PingCode and saving your profile...",
       "success"
     );
 
-    // Redirect after Firestore confirms saving.
+    const profileData = {
+      fullName,
+      email: currentUser.email || "",
+      photoURL: photoURL || "",
+      bio,
+      isOnline: true,
+      profileCompleted: true,
+      lastSeen: serverTimestamp()
+    };
+
+    // Save profile and reserve unique PingCode.
+    const pingCode = await saveProfileWithPingCode(profileData);
+
+    displayPingCode(pingCode);
+
+    console.log("Profile saved successfully.");
+    console.log("Your PingCode:", pingCode);
+
+    showMessage(
+      `Profile saved! Your PingCode is ${pingCode}. Opening PingChat...`,
+      "success"
+    );
+
     window.location.replace("dashboard.html");
 
   } catch (error) {
@@ -368,7 +509,7 @@ profileForm.addEventListener("submit", async (event) => {
 });
 
 // ========================================
-// 12. AUTHENTICATION CHECK
+// 17. AUTHENTICATION CHECK
 // ========================================
 
 onAuthStateChanged(auth, async (user) => {
@@ -382,4 +523,4 @@ onAuthStateChanged(auth, async (user) => {
   await loadProfile(user);
 });
 
-console.log("PingChat profile setup initialized.");
+console.log("PingChat profile and PingCode system initialized.");
