@@ -11,6 +11,7 @@ import {
 
 import {
   doc,
+  getDoc,
   setDoc,
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
@@ -43,8 +44,8 @@ const statusMessage = $("statusMessage");
 let isSignup = false;
 let isProcessing = false;
 let isRedirecting = false;
+let authListenerHandled = false;
 
-// Google account selection
 googleProvider.setCustomParameters({
   prompt: "select_account"
 });
@@ -98,70 +99,92 @@ function setLoading(loading, message = "Please wait...") {
 }
 
 // ========================================
-// 5. SAVE USER PROFILE
+// 5. CREATE INITIAL USER DOCUMENT
 // ========================================
 
-async function saveUserProfile(user, fullName = "") {
-  if (!user) return;
-
+async function initializeUserProfile(user, fullName = "") {
   const userRef = doc(db, "users", user.uid);
 
-  const profile = {
-    uid: user.uid,
-    fullName:
-      fullName ||
-      user.displayName ||
-      "PingChat User",
+  const snapshot = await getDoc(userRef);
 
-    email: user.email || "",
-    photoURL: user.photoURL || "",
-    isOnline: true,
-    lastSeen: serverTimestamp()
-  };
+  if (!snapshot.exists()) {
+    await setDoc(userRef, {
+      uid: user.uid,
+      fullName:
+        fullName ||
+        user.displayName ||
+        "PingChat User",
 
-  await setDoc(
-    userRef,
-    {
-      ...profile,
-      createdAt: serverTimestamp()
-    },
-    { merge: true }
-  );
-}
-
-// ========================================
-// 6. BACKGROUND PROFILE SAVE
-// ========================================
-
-function saveProfileWithoutBlocking(user, fullName = "") {
-  saveUserProfile(user, fullName)
-    .then(() => {
-      console.log("PingChat profile saved successfully.");
-    })
-    .catch((error) => {
-      console.error(
-        "Profile save failed. Authentication is still successful:",
-        error
-      );
+      email: user.email || "",
+      bio: "",
+      photoURL: user.photoURL || "",
+      profileCompleted: false,
+      createdAt: serverTimestamp(),
+      lastSeen: serverTimestamp()
     });
+  }
+
+  return userRef;
 }
 
 // ========================================
-// 7. REDIRECT
+// 6. CHECK PROFILE AND REDIRECT
 // ========================================
 
-function goToDashboard() {
+async function checkProfileAndRedirect(user, fullName = "") {
+  if (!user || isRedirecting) return;
+
+  try {
+    console.log("Checking PingChat profile...");
+
+    await initializeUserProfile(user, fullName);
+
+    const userRef = doc(db, "users", user.uid);
+    const snapshot = await getDoc(userRef);
+
+    if (!snapshot.exists()) {
+      throw new Error("User profile could not be created.");
+    }
+
+    const profile = snapshot.data();
+
+    if (profile.profileCompleted === true) {
+      console.log("Profile completed. Opening dashboard.");
+
+      redirectTo("dashboard.html");
+
+    } else {
+      console.log("Profile incomplete. Opening profile setup.");
+
+      redirectTo("profile.html");
+    }
+
+  } catch (error) {
+    console.error("Profile checking error:", error);
+
+    isProcessing = false;
+    setLoading(false);
+
+    showStatus(
+      "Could not check your profile. Please check your internet connection and try again."
+    );
+  }
+}
+
+// ========================================
+// 7. REDIRECT FUNCTION
+// ========================================
+
+function redirectTo(page) {
   if (isRedirecting) return;
 
   isRedirecting = true;
 
-  console.log("Authentication successful. Opening dashboard...");
-
-  window.location.replace("dashboard.html");
+  window.location.replace(page);
 }
 
 // ========================================
-// 8. LOGIN / SIGNUP SWITCH
+// 8. SWITCH LOGIN / SIGNUP
 // ========================================
 
 if (switchButton) {
@@ -169,6 +192,7 @@ if (switchButton) {
     if (isProcessing || isRedirecting) return;
 
     isSignup = !isSignup;
+
     hideStatus();
 
     if (isSignup) {
@@ -255,7 +279,7 @@ if (authForm) {
     }
 
     if (isSignup && password.length < 6) {
-      showStatus("Password must be at least 6 characters.");
+      showStatus("Password must contain at least 6 characters.");
       return;
     }
 
@@ -293,32 +317,39 @@ if (authForm) {
         user = result.user;
       }
 
-      // Do not wait for Firestore to redirect.
-      saveProfileWithoutBlocking(user, fullName);
-
-      goToDashboard();
+      await checkProfileAndRedirect(user, fullName);
 
     } catch (error) {
       console.error("Email authentication error:", error);
 
       const messages = {
-        "auth/email-already-in-use": "This email is already registered.",
-        "auth/invalid-email": "Please enter a valid email address.",
-        "auth/invalid-credential": "Incorrect email or password.",
-        "auth/user-not-found": "No account was found with this email.",
-        "auth/wrong-password": "Incorrect password.",
-        "auth/weak-password": "Please use a stronger password.",
-        "auth/network-request-failed": "Network error. Check your internet connection."
+        "auth/email-already-in-use":
+          "This email is already registered.",
+
+        "auth/invalid-email":
+          "Please enter a valid email address.",
+
+        "auth/invalid-credential":
+          "Incorrect email or password.",
+
+        "auth/user-not-found":
+          "No account was found with this email.",
+
+        "auth/wrong-password":
+          "Incorrect password.",
+
+        "auth/weak-password":
+          "Please use a stronger password.",
+
+        "auth/network-request-failed":
+          "Network error. Check your internet connection."
       };
 
-      showStatus(
-        messages[error.code] || error.message
-      );
+      showStatus(messages[error.code] || error.message);
 
     } finally {
-      isProcessing = false;
-
       if (!isRedirecting) {
+        isProcessing = false;
         setLoading(false);
       }
     }
@@ -340,9 +371,7 @@ if (googleButton) {
 
     setLoading(true);
 
-    if (googleButton) {
-      googleButton.textContent = "Connecting to Google...";
-    }
+    googleButton.textContent = "Connecting to Google...";
 
     try {
       const result = await signInWithPopup(
@@ -353,57 +382,63 @@ if (googleButton) {
       const user = result.user;
 
       if (!user) {
-        throw new Error("Google did not return an authenticated user.");
+        throw new Error(
+          "Google did not return an authenticated user."
+        );
       }
 
-      console.log("Google authentication successful:", user.uid);
+      console.log("Google authentication successful.");
 
-      // Profile saving must never block the login redirect.
-      saveProfileWithoutBlocking(user);
-
-      goToDashboard();
+      await checkProfileAndRedirect(user);
 
     } catch (error) {
       console.error("Google sign-in error:", error);
 
       const messages = {
-        "auth/popup-closed-by-user": "Google sign-in was cancelled.",
-        "auth/popup-blocked": "Your browser blocked the Google popup.",
-        "auth/unauthorized-domain": "This website domain is not authorized in Firebase.",
-        "auth/network-request-failed": "Network error. Check your internet connection."
+        "auth/popup-closed-by-user":
+          "Google sign-in was cancelled.",
+
+        "auth/popup-blocked":
+          "Your browser blocked the Google popup.",
+
+        "auth/unauthorized-domain":
+          "This website domain is not authorized in Firebase.",
+
+        "auth/network-request-failed":
+          "Network error. Check your internet connection."
       };
 
-      showStatus(
-        messages[error.code] || error.message
-      );
+      showStatus(messages[error.code] || error.message);
 
     } finally {
-      isProcessing = false;
-
       if (!isRedirecting) {
+        isProcessing = false;
         setLoading(false);
 
-        if (googleButton) {
-          googleButton.textContent = "Continue with Google";
-        }
+        googleButton.textContent = "Continue with Google";
       }
     }
   });
 }
 
 // ========================================
-// 11. RESTORE AUTHENTICATED SESSION
+// 11. RESTORE EXISTING AUTHENTICATED SESSION
 // ========================================
 
-onAuthStateChanged(auth, (user) => {
-  if (user) {
-    console.log("Existing Firebase session detected:", user.uid);
+onAuthStateChanged(auth, async (user) => {
+  if (!user) return;
 
-    // Attempt profile creation, but never wait for Firestore.
-    saveProfileWithoutBlocking(user);
+  if (authListenerHandled || isRedirecting) return;
 
-    goToDashboard();
-  }
+  // Avoid competing with an active login/signup operation.
+  if (isProcessing) return;
+
+  authListenerHandled = true;
+  isProcessing = true;
+
+  console.log("Existing Firebase session detected.");
+
+  await checkProfileAndRedirect(user);
 });
 
 console.log("PingChat authentication initialized.");
