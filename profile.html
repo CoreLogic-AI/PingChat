@@ -1,0 +1,145 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#075e54">
+
+  <title>Set Up Profile - PingChat</title>
+
+  <link rel="stylesheet" href="css/profile.css">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+
+<body>
+
+  <main class="profile-page">
+
+    <header class="topbar">
+      <a href="index.html" class="brand">
+        <span class="brand-icon">
+          <i class="fa-solid fa-comments"></i>
+        </span>
+        PingChat
+      </a>
+
+      <span class="step-label">PROFILE SETUP</span>
+    </header>
+
+    <section class="profile-card">
+
+      <div class="heading">
+        <div class="heading-icon">
+          <i class="fa-solid fa-user-pen"></i>
+        </div>
+
+        <h1>Create your profile</h1>
+
+        <p>
+          Add your photo and details so your friends can recognize you.
+        </p>
+      </div>
+
+      <form id="profileForm">
+
+        <div class="photo-section">
+
+          <div class="avatar-wrapper">
+
+            <img
+              id="profilePreview"
+              src="https://ui-avatars.com/api/?name=PingChat&background=e5f5ef&color=075e54&size=200"
+              alt="Profile picture"
+            >
+
+            <label for="profileImage" class="camera-button">
+              <i class="fa-solid fa-camera"></i>
+            </label>
+
+          </div>
+
+          <h3>Profile picture</h3>
+          <p>Choose a photo that represents you.</p>
+
+          <input
+            type="file"
+            id="profileImage"
+            accept="image/png,image/jpeg,image/webp"
+            hidden
+          >
+
+          <button type="button" id="removePhoto" class="remove-photo">
+            Remove photo
+          </button>
+
+        </div>
+
+        <div class="form-group">
+
+          <label for="profileName">Your name</label>
+
+          <input
+            type="text"
+            id="profileName"
+            placeholder="Enter your name"
+            maxlength="40"
+            required
+          >
+
+          <span class="field-help">
+            This name will be visible to your PingChat contacts.
+          </span>
+
+        </div>
+
+        <div class="form-group">
+
+          <label for="profileBio">About</label>
+
+          <textarea
+            id="profileBio"
+            placeholder="Hey there! I am using PingChat."
+            maxlength="139"
+            rows="3"
+          ></textarea>
+
+          <div class="bio-footer">
+            <span>Tell people a little about yourself.</span>
+            <span id="bioCount">0/139</span>
+          </div>
+
+        </div>
+
+        <div id="statusMessage" class="status-message"></div>
+
+        <button type="submit" id="saveProfileBtn" class="save-button">
+          <span>Save and Continue</span>
+          <i class="fa-solid fa-arrow-right"></i>
+        </button>
+
+      </form>
+
+      <div class="privacy-note">
+        <i class="fa-solid fa-lock"></i>
+        Your profile information is stored securely.
+      </div>
+
+    </section>
+
+    <footer>
+      © 2026 PingChat. Stay connected.
+    </footer>
+
+  </main>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/js/all.min.js"></script>
+  <script type="module" src="js/firebase.js"></script>
+  <script type="module" src="js/profile.js"></script>
+
+</body>
+</html>
