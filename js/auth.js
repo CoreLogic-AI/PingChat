@@ -6,13 +6,11 @@ import {
   signInWithEmailAndPassword,
   signInWithPopup,
   updateProfile,
-  onAuthStateChanged,
-  signOut
+  onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 
 import {
   doc,
-  getDoc,
   setDoc,
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
@@ -21,24 +19,22 @@ import {
 // 1. HTML ELEMENTS
 // ========================================
 
-const authForm = document.getElementById("authForm");
+const $ = (id) => document.getElementById(id);
 
-const emailInput = document.getElementById("email");
-const passwordInput = document.getElementById("password");
-const nameInput = document.getElementById("name");
+const authForm = $("authForm");
+const emailInput = $("email");
+const passwordInput = $("password");
+const nameInput = $("name");
+const nameGroup = $("nameGroup");
 
-const nameGroup = document.getElementById("nameGroup");
+const authButton = $("authButton");
+const googleButton = $("googleButton");
+const switchButton = $("switchButton");
 
-const authButton = document.getElementById("authButton");
-const googleButton = document.getElementById("googleButton");
-
-const switchButton = document.getElementById("switchButton");
-const switchText = document.getElementById("switchText");
-
-const formTitle = document.getElementById("formTitle");
-const formSubtitle = document.getElementById("formSubtitle");
-
-const statusMessage = document.getElementById("statusMessage");
+const switchText = $("switchText");
+const formTitle = $("formTitle");
+const formSubtitle = $("formSubtitle");
+const statusMessage = $("statusMessage");
 
 // ========================================
 // 2. VARIABLES
@@ -48,8 +44,10 @@ let isSignup = false;
 let isProcessing = false;
 let isRedirecting = false;
 
-// Avoid creating the same profile multiple times
-const profilePromises = new Map();
+// Google account selection
+googleProvider.setCustomParameters({
+  prompt: "select_account"
+});
 
 // ========================================
 // 3. STATUS MESSAGE
@@ -77,17 +75,17 @@ function hideStatus() {
 // 4. BUTTON LOADING
 // ========================================
 
-function setLoading(loading, text = "Please wait...") {
-  if (!authButton) return;
+function setLoading(loading, message = "Please wait...") {
+  if (authButton) {
+    authButton.disabled = loading;
 
-  authButton.disabled = loading;
-
-  if (loading) {
-    authButton.dataset.originalText = authButton.textContent;
-    authButton.textContent = text;
-  } else {
-    authButton.textContent =
-      authButton.dataset.originalText || "Continue";
+    if (loading) {
+      authButton.dataset.originalText = authButton.textContent;
+      authButton.textContent = message;
+    } else {
+      authButton.textContent =
+        authButton.dataset.originalText || "Log In";
+    }
   }
 
   if (googleButton) {
@@ -100,73 +98,56 @@ function setLoading(loading, text = "Please wait...") {
 }
 
 // ========================================
-// 5. CREATE / UPDATE FIRESTORE PROFILE
+// 5. SAVE USER PROFILE
 // ========================================
 
-async function createUserProfile(user, extraData = {}) {
-  if (!user) {
-    throw new Error("No authenticated user found.");
-  }
+async function saveUserProfile(user, fullName = "") {
+  if (!user) return;
 
-  const uid = user.uid;
+  const userRef = doc(db, "users", user.uid);
 
-  if (profilePromises.has(uid)) {
-    return profilePromises.get(uid);
-  }
+  const profile = {
+    uid: user.uid,
+    fullName:
+      fullName ||
+      user.displayName ||
+      "PingChat User",
 
-  const profilePromise = (async () => {
-    const userRef = doc(db, "users", uid);
-    const userSnapshot = await getDoc(userRef);
+    email: user.email || "",
+    photoURL: user.photoURL || "",
+    isOnline: true,
+    lastSeen: serverTimestamp()
+  };
 
-    if (!userSnapshot.exists()) {
-      await setDoc(userRef, {
-        uid: uid,
-        fullName:
-          extraData.fullName ||
-          user.displayName ||
-          "PingChat User",
-
-        username: "",
-        email: user.email || "",
-        photoURL: user.photoURL || "",
-        bio: "",
-        status: "Hey there! I am using PingChat.",
-        isOnline: true,
-        createdAt: serverTimestamp(),
-        lastSeen: serverTimestamp()
-      });
-    } else {
-      await setDoc(
-        userRef,
-        {
-          fullName:
-            user.displayName ||
-            extraData.fullName ||
-            userSnapshot.data().fullName ||
-            "PingChat User",
-
-          email: user.email || "",
-          photoURL: user.photoURL || "",
-          isOnline: true,
-          lastSeen: serverTimestamp()
-        },
-        { merge: true }
-      );
-    }
-  })();
-
-  profilePromises.set(uid, profilePromise);
-
-  try {
-    await profilePromise;
-  } catch (error) {
-    profilePromises.delete(uid);
-    throw error;
-  }
+  await setDoc(
+    userRef,
+    {
+      ...profile,
+      createdAt: serverTimestamp()
+    },
+    { merge: true }
+  );
 }
 
 // ========================================
-// 6. REDIRECT TO DASHBOARD
+// 6. BACKGROUND PROFILE SAVE
+// ========================================
+
+function saveProfileWithoutBlocking(user, fullName = "") {
+  saveUserProfile(user, fullName)
+    .then(() => {
+      console.log("PingChat profile saved successfully.");
+    })
+    .catch((error) => {
+      console.error(
+        "Profile save failed. Authentication is still successful:",
+        error
+      );
+    });
+}
+
+// ========================================
+// 7. REDIRECT
 // ========================================
 
 function goToDashboard() {
@@ -174,11 +155,13 @@ function goToDashboard() {
 
   isRedirecting = true;
 
+  console.log("Authentication successful. Opening dashboard...");
+
   window.location.replace("dashboard.html");
 }
 
 // ========================================
-// 7. SWITCH LOGIN / SIGNUP
+// 8. LOGIN / SIGNUP SWITCH
 // ========================================
 
 if (switchButton) {
@@ -186,7 +169,6 @@ if (switchButton) {
     if (isProcessing || isRedirecting) return;
 
     isSignup = !isSignup;
-
     hideStatus();
 
     if (isSignup) {
@@ -219,12 +201,12 @@ if (switchButton) {
 
     } else {
       if (formTitle) {
-        formTitle.textContent = "Welcome back";
+        formTitle.textContent = "Welcome back!";
       }
 
       if (formSubtitle) {
         formSubtitle.textContent =
-          "Log in to continue to PingChat.";
+          "Enter your details to continue to PingChat.";
       }
 
       if (nameGroup) {
@@ -249,7 +231,7 @@ if (switchButton) {
 }
 
 // ========================================
-// 8. EMAIL LOGIN / SIGNUP
+// 9. EMAIL LOGIN AND SIGNUP
 // ========================================
 
 if (authForm) {
@@ -273,68 +255,65 @@ if (authForm) {
     }
 
     if (isSignup && password.length < 6) {
-      showStatus("Password must contain at least 6 characters.");
+      showStatus("Password must be at least 6 characters.");
       return;
     }
 
     isProcessing = true;
     hideStatus();
-    setLoading(true, isSignup ? "Creating account..." : "Logging in...");
+
+    setLoading(
+      true,
+      isSignup ? "Creating account..." : "Logging in..."
+    );
 
     try {
-      let userCredential;
+      let user;
 
       if (isSignup) {
-        userCredential = await createUserWithEmailAndPassword(
+        const result = await createUserWithEmailAndPassword(
           auth,
           email,
           password
         );
 
-        const user = userCredential.user;
+        user = result.user;
 
         await updateProfile(user, {
           displayName: fullName
         });
 
-        await createUserProfile(user, { fullName });
-
       } else {
-        userCredential = await signInWithEmailAndPassword(
+        const result = await signInWithEmailAndPassword(
           auth,
           email,
           password
         );
 
-        await createUserProfile(userCredential.user);
+        user = result.user;
       }
+
+      // Do not wait for Firestore to redirect.
+      saveProfileWithoutBlocking(user, fullName);
 
       goToDashboard();
 
     } catch (error) {
       console.error("Email authentication error:", error);
 
-      let message = "Something went wrong. Please try again.";
+      const messages = {
+        "auth/email-already-in-use": "This email is already registered.",
+        "auth/invalid-email": "Please enter a valid email address.",
+        "auth/invalid-credential": "Incorrect email or password.",
+        "auth/user-not-found": "No account was found with this email.",
+        "auth/wrong-password": "Incorrect password.",
+        "auth/weak-password": "Please use a stronger password.",
+        "auth/network-request-failed": "Network error. Check your internet connection."
+      };
 
-      if (error.code === "auth/email-already-in-use") {
-        message = "This email is already registered.";
-      } else if (error.code === "auth/invalid-email") {
-        message = "Please enter a valid email address.";
-      } else if (
-        error.code === "auth/invalid-credential" ||
-        error.code === "auth/wrong-password" ||
-        error.code === "auth/user-not-found"
-      ) {
-        message = "Incorrect email or password.";
-      } else if (error.code === "auth/weak-password") {
-        message = "Please use a stronger password.";
-      } else if (error.code === "auth/network-request-failed") {
-        message = "Network error. Please check your internet connection.";
-      } else {
-        message = error.message;
-      }
-
-      showStatus(message);
+      showStatus(
+        messages[error.code] || error.message
+      );
 
     } finally {
       isProcessing = false;
@@ -347,64 +326,65 @@ if (authForm) {
 }
 
 // ========================================
-// 9. GOOGLE SIGN-IN
+// 10. GOOGLE SIGN-IN
 // ========================================
 
 if (googleButton) {
-  googleButton.addEventListener("click", async () => {
+  googleButton.addEventListener("click", async (event) => {
+    event.preventDefault();
+
     if (isProcessing || isRedirecting) return;
 
     isProcessing = true;
     hideStatus();
 
-    if (authButton) {
-      authButton.disabled = true;
+    setLoading(true);
+
+    if (googleButton) {
+      googleButton.textContent = "Connecting to Google...";
     }
 
-    googleButton.disabled = true;
-    googleButton.textContent = "Connecting to Google...";
-
     try {
-      const result = await signInWithPopup(auth, googleProvider);
+      const result = await signInWithPopup(
+        auth,
+        googleProvider
+      );
 
       const user = result.user;
 
       if (!user) {
-        throw new Error("Google sign-in did not return a user.");
+        throw new Error("Google did not return an authenticated user.");
       }
 
-      // Ensure the Firestore profile exists before redirecting.
-      await createUserProfile(user);
+      console.log("Google authentication successful:", user.uid);
 
-      // Redirect immediately after successful authentication.
+      // Profile saving must never block the login redirect.
+      saveProfileWithoutBlocking(user);
+
       goToDashboard();
 
     } catch (error) {
       console.error("Google sign-in error:", error);
 
-      let message = "Google sign-in failed. Please try again.";
+      const messages = {
+        "auth/popup-closed-by-user": "Google sign-in was cancelled.",
+        "auth/popup-blocked": "Your browser blocked the Google popup.",
+        "auth/unauthorized-domain": "This website domain is not authorized in Firebase.",
+        "auth/network-request-failed": "Network error. Check your internet connection."
+      };
 
-      if (error.code === "auth/popup-closed-by-user") {
-        message = "Google sign-in was cancelled.";
-      } else if (error.code === "auth/popup-blocked") {
-        message = "Your browser blocked the Google sign-in popup.";
-      } else if (error.code === "auth/account-exists-with-different-credential") {
-        message = "An account already exists with another sign-in method.";
-      } else {
-        message = error.message;
-      }
-
-      showStatus(message);
+      showStatus(
+        messages[error.code] || error.message
+      );
 
     } finally {
       isProcessing = false;
 
       if (!isRedirecting) {
-        googleButton.disabled = false;
-        googleButton.textContent = "Continue with Google";
+        setLoading(false);
 
-        if (authButton) {
-          authButton.disabled = false;
+        if (googleButton) {
+          googleButton.textContent = "Continue with Google";
         }
       }
     }
@@ -412,35 +392,17 @@ if (googleButton) {
 }
 
 // ========================================
-// 10. AUTOMATIC AUTHENTICATION CHECK
+// 11. RESTORE AUTHENTICATED SESSION
 // ========================================
 
-onAuthStateChanged(auth, async (user) => {
-  if (!user) {
-    return;
-  }
+onAuthStateChanged(auth, (user) => {
+  if (user) {
+    console.log("Existing Firebase session detected:", user.uid);
 
-  // If a login/signup operation is already handling this user,
-  // let that operation finish creating the profile and redirect.
-  if (isProcessing || isRedirecting) {
-    return;
-  }
-
-  try {
-    isProcessing = true;
-
-    await createUserProfile(user);
+    // Attempt profile creation, but never wait for Firestore.
+    saveProfileWithoutBlocking(user);
 
     goToDashboard();
-
-  } catch (error) {
-    console.error("Authentication session error:", error);
-
-    showStatus(
-      "Your account is signed in, but your profile could not be loaded. Please try again."
-    );
-
-    isProcessing = false;
   }
 });
 
