@@ -55,12 +55,16 @@ const DEFAULT_AVATAR =
 // ========================================
 
 function showMessage(message, type = "error") {
+  if (!statusMessage) return;
+
   statusMessage.textContent = message;
   statusMessage.className = `status-message ${type}`;
   statusMessage.style.display = "block";
 }
 
 function hideMessage() {
+  if (!statusMessage) return;
+
   statusMessage.textContent = "";
   statusMessage.className = "status-message";
   statusMessage.style.display = "none";
@@ -71,6 +75,8 @@ function hideMessage() {
 // ========================================
 
 function setLoading(loading) {
+  if (!saveProfileBtn) return;
+
   saveProfileBtn.disabled = loading;
 
   saveProfileBtn.innerHTML = loading
@@ -83,7 +89,7 @@ function setLoading(loading) {
 // ========================================
 
 profileImage.addEventListener("change", () => {
-  const file = profileImage.files[0];
+  const file = profileImage.files?.[0];
 
   if (!file) return;
 
@@ -98,12 +104,14 @@ profileImage.addEventListener("change", () => {
   if (!allowedTypes.includes(file.type)) {
     showMessage("Please select a JPG, PNG or WEBP image.");
     profileImage.value = "";
+    selectedImage = null;
     return;
   }
 
   if (file.size > 2 * 1024 * 1024) {
     showMessage("Your image must be smaller than 2 MB.");
     profileImage.value = "";
+    selectedImage = null;
     return;
   }
 
@@ -113,6 +121,12 @@ profileImage.addEventListener("change", () => {
 
   reader.onload = (event) => {
     profilePreview.src = event.target.result;
+  };
+
+  reader.onerror = () => {
+    showMessage("Could not preview this image. Please try another.");
+    selectedImage = null;
+    profileImage.value = "";
   };
 
   reader.readAsDataURL(file);
@@ -125,6 +139,7 @@ profileImage.addEventListener("change", () => {
 removePhotoBtn.addEventListener("click", () => {
   selectedImage = null;
   uploadedPhotoURL = "";
+
   profileImage.value = "";
   profilePreview.src = DEFAULT_AVATAR;
 
@@ -136,7 +151,8 @@ removePhotoBtn.addEventListener("click", () => {
 // ========================================
 
 profileBio.addEventListener("input", () => {
-  bioCount.textContent = `${profileBio.value.length}/139`;
+  bioCount.textContent =
+    `${profileBio.value.length}/139`;
 });
 
 // ========================================
@@ -163,11 +179,10 @@ async function loadProfile(user) {
       profilePreview.src =
         uploadedPhotoURL || DEFAULT_AVATAR;
 
-      bioCount.textContent =
-        `${profileBio.value.length}/139`;
-
     } else {
       profileName.value = user.displayName || "";
+
+      profileBio.value = "";
 
       uploadedPhotoURL = user.photoURL || "";
 
@@ -175,16 +190,21 @@ async function loadProfile(user) {
         uploadedPhotoURL || DEFAULT_AVATAR;
     }
 
+    bioCount.textContent =
+      `${profileBio.value.length}/139`;
+
   } catch (error) {
     console.error("Profile loading error:", error);
-    showMessage("Could not load your profile. Please try again.");
+
+    showMessage(
+      "Could not load your profile. Check your internet connection and try again."
+    );
   }
 }
 
 // ========================================
 // 10. UPLOAD IMAGE TO CLOUDINARY
 // ========================================
-
 
 async function uploadProfileImage(file) {
   const formData = new FormData();
@@ -219,12 +239,15 @@ async function uploadProfileImage(file) {
 
     if (!response.ok) {
       throw new Error(
-        result.error?.message || `Cloudinary error: ${response.status}`
+        result.error?.message ||
+        `Cloudinary upload failed: ${response.status}`
       );
     }
 
     if (!result.secure_url) {
-      throw new Error("Cloudinary did not return an image URL.");
+      throw new Error(
+        "Cloudinary did not return an image URL."
+      );
     }
 
     console.log("Image uploaded successfully!");
@@ -234,31 +257,17 @@ async function uploadProfileImage(file) {
   } catch (error) {
     if (error.name === "AbortError") {
       throw new Error(
-        "Cloudinary upload timed out. Please check your internet connection."
+        "Cloudinary upload timed out. Please try again."
       );
     }
 
     console.error("Cloudinary upload failed:", error);
+
     throw error;
 
   } finally {
     clearTimeout(timeout);
   }
-}
-
-  );
-
-  const result = await response.json();
-
-  if (!response.ok) {
-    console.error("Cloudinary upload error:", result);
-
-    throw new Error(
-      result.error?.message || "Profile picture upload failed."
-    );
-  }
-
-  return result.secure_url;
 }
 
 // ========================================
@@ -301,12 +310,18 @@ profileForm.addEventListener("submit", async (event) => {
   try {
     let photoURL = uploadedPhotoURL;
 
-    // Upload a new image if one was selected.
+    // Upload new image if selected.
     if (selectedImage) {
-      showMessage("Uploading your profile picture...", "success");
+      showMessage(
+        "Uploading your profile picture...",
+        "success"
+      );
 
       photoURL = await uploadProfileImage(selectedImage);
     }
+
+    // Save profile in Firestore.
+    showMessage("Saving your profile...", "success");
 
     const userRef = doc(db, "users", currentUser.uid);
 
@@ -325,22 +340,28 @@ profileForm.addEventListener("submit", async (event) => {
       { merge: true }
     );
 
-    showMessage("Profile saved successfully!", "success");
+    console.log("PingChat profile saved successfully.");
 
-    // Navigate after Firestore confirms the save.
+    showMessage(
+      "Profile saved successfully! Opening PingChat...",
+      "success"
+    );
+
+    // Redirect after Firestore confirms saving.
     window.location.replace("dashboard.html");
 
   } catch (error) {
     console.error("Profile saving error:", error);
 
     showMessage(
-      error.message || "Could not save your profile. Please try again."
+      error.message ||
+      "Could not save your profile. Please try again."
     );
 
   } finally {
     isSaving = false;
 
-    if (window.location.pathname.endsWith("profile.html")) {
+    if (!window.location.pathname.endsWith("dashboard.html")) {
       setLoading(false);
     }
   }
