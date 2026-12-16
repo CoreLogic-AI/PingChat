@@ -1,6 +1,5 @@
 
 import { auth, db } from "./firebase.js";
-
 import { sendToPingAI } from "./ping-ai.js";
 
 import {
@@ -68,7 +67,6 @@ let unsubscribeMessages = null;
 
 let messageSending = false;
 
-// Ping AI state
 let pingAIMessages = [];
 let aiMessageSending = false;
 
@@ -87,11 +85,11 @@ function escapeHTML(value = "") {
 }
 
 function getInitials(name = "User") {
-  return name
+  return String(name)
     .trim()
     .split(/\s+/)
     .slice(0, 2)
-    .map(part => part[0])
+    .map(part => part[0] || "")
     .join("")
     .toUpperCase();
 }
@@ -122,6 +120,33 @@ function formatTime(timestamp) {
 
 function showStatus(message) {
   alert(message);
+}
+
+function showChatView() {
+  if (!chatView) {
+    console.error(
+      'PingChat error: An element with id="chatView" was not found. Check dashboard.html.'
+    );
+
+    showStatus(
+      "The chat area could not be found. Please check dashboard.html for the chatView element."
+    );
+
+    return false;
+  }
+
+  if (welcomeScreen) {
+    welcomeScreen.hidden = true;
+  }
+
+  chatView.hidden = false;
+
+  if (window.innerWidth <= 760) {
+    document.querySelector(".app-container")
+      ?.classList.add("chat-open");
+  }
+
+  return true;
 }
 
 // ==========================================
@@ -162,7 +187,9 @@ async function loadMyProfile() {
           ".avatar-fallback"
         );
 
-        if (fallback) fallback.style.display = "none";
+        if (fallback) {
+          fallback.style.display = "none";
+        }
       } else {
         myAvatar.style.display = "none";
       }
@@ -263,7 +290,10 @@ function startChatListener() {
 // ==========================================
 
 function renderChatList() {
-  if (!listContainer) return;
+  if (!listContainer) {
+    console.error('Element with id="listContainer" was not found.');
+    return;
+  }
 
   listContainer.innerHTML = "";
 
@@ -275,6 +305,8 @@ function renderChatList() {
 
   aiChat.className = "chat-item ai-chat-item";
   aiChat.id = "pingAIChat";
+  aiChat.setAttribute("role", "button");
+  aiChat.setAttribute("tabindex", "0");
 
   aiChat.innerHTML = `
     <div class="chat-avatar ai-avatar">
@@ -299,17 +331,17 @@ function renderChatList() {
     aiChat.classList.add("active");
   }
 
-  aiChat.addEventListener("click", openAIChat);
-
+  // The click is handled by one delegated listener below.
   listContainer.appendChild(aiChat);
 
   // ======================================
   // NORMAL CHAT FILTERING
   // ======================================
 
-  const searchTerm = searchInput?.value.trim().toLowerCase() || "";
+  const searchTerm =
+    searchInput?.value.trim().toLowerCase() || "";
 
-  let filteredChats = allChats.filter(chat => {
+  const filteredChats = allChats.filter(chat => {
     const name = chat.type === "group"
       ? chat.groupName || "Group"
       : chat.otherUser?.fullName ||
@@ -355,8 +387,8 @@ function renderChatList() {
       ? chat.groupPhoto || ""
       : chat.otherUser?.photoURL || "";
 
-    const lastMessage = chat.lastMessage?.text ||
-      "Start a conversation";
+    const lastMessage =
+      chat.lastMessage?.text || "Start a conversation";
 
     const time = formatTime(chat.updatedAt);
 
@@ -365,6 +397,7 @@ function renderChatList() {
     const item = document.createElement("div");
 
     item.className = "chat-item";
+    item.dataset.chatId = chat.id;
 
     if (activeChatId === chat.id) {
       item.classList.add("active");
@@ -387,6 +420,7 @@ function renderChatList() {
 
         <div class="chat-bottom-row">
           <p>${escapeHTML(lastMessage)}</p>
+
           ${unread > 0
             ? `<span class="unread-count">${unread}</span>`
             : ""}
@@ -411,19 +445,46 @@ function renderChatList() {
 }
 
 // ==========================================
+// PING AI CLICK - EVENT DELEGATION
+// ==========================================
+
+if (listContainer) {
+  listContainer.addEventListener("click", (event) => {
+    const aiItem = event.target.closest("#pingAIChat");
+
+    if (aiItem && listContainer.contains(aiItem)) {
+      event.preventDefault();
+      event.stopPropagation();
+
+      console.log("Ping AI clicked!");
+
+      openAIChat();
+    }
+  });
+
+  listContainer.addEventListener("keydown", (event) => {
+    const aiItem = event.target.closest("#pingAIChat");
+
+    if (
+      aiItem &&
+      (event.key === "Enter" || event.key === " ")
+    ) {
+      event.preventDefault();
+      openAIChat();
+    }
+  });
+}
+
+// ==========================================
 // OPEN PRIVATE CHAT
 // ==========================================
 
 async function openChat(chat) {
+  if (!chat || !chat.id) return;
+
+  if (!showChatView()) return;
+
   activeChatId = chat.id;
-
-  if (welcomeScreen) welcomeScreen.hidden = true;
-  if (chatView) chatView.hidden = false;
-
-  if (window.innerWidth <= 760) {
-    document.querySelector(".app-container")
-      ?.classList.add("chat-open");
-  }
 
   renderChatList();
 
@@ -445,7 +506,8 @@ async function openChat(chat) {
 
   chatView.innerHTML = `
     <header class="conversation-header">
-      <button class="conversation-back" id="backToChats">
+
+      <button class="conversation-back" id="backToChats" type="button">
         <i class="fa-solid fa-arrow-left"></i>
       </button>
 
@@ -457,6 +519,7 @@ async function openChat(chat) {
         <h3>${escapeHTML(name)}</h3>
         <span>${isGroup ? "Group conversation" : "PingChat"}</span>
       </div>
+
     </header>
 
     <div class="messages-area" id="messagesArea">
@@ -464,6 +527,7 @@ async function openChat(chat) {
     </div>
 
     <form class="message-composer" id="messageForm">
+
       <input
         type="text"
         id="messageInput"
@@ -475,12 +539,13 @@ async function openChat(chat) {
       <button type="submit" title="Send message">
         <i class="fa-solid fa-paper-plane"></i>
       </button>
+
     </form>
   `;
 
-  $("backToChats").addEventListener("click", closeChat);
+  $("backToChats")?.addEventListener("click", closeChat);
 
-  $("messageForm").addEventListener("submit", sendMessage);
+  $("messageForm")?.addEventListener("submit", sendMessage);
 
   listenToMessages(chat.id);
 
@@ -505,8 +570,13 @@ function closeChat() {
     unsubscribeMessages = null;
   }
 
-  if (chatView) chatView.hidden = true;
-  if (welcomeScreen) welcomeScreen.hidden = false;
+  if (chatView) {
+    chatView.hidden = true;
+  }
+
+  if (welcomeScreen) {
+    welcomeScreen.hidden = false;
+  }
 
   document.querySelector(".app-container")
     ?.classList.remove("chat-open");
@@ -521,6 +591,7 @@ function closeChat() {
 function listenToMessages(chatId) {
   if (unsubscribeMessages) {
     unsubscribeMessages();
+    unsubscribeMessages = null;
   }
 
   const messagesRef = collection(
@@ -535,6 +606,9 @@ function listenToMessages(chatId) {
   unsubscribeMessages = onSnapshot(
     messagesQuery,
     (snapshot) => {
+      // Ignore old listener results if the user changed chats.
+      if (activeChatId !== chatId) return;
+
       const messages = snapshot.docs.map(messageDoc => ({
         id: messageDoc.id,
         ...messageDoc.data()
@@ -551,6 +625,8 @@ function listenToMessages(chatId) {
     },
     (error) => {
       console.error("Message listener error:", error);
+
+      if (activeChatId !== chatId) return;
 
       const area = $("messagesArea");
 
@@ -590,13 +666,21 @@ function renderMessages(messages) {
     const isMine = message.senderId === currentUser.uid;
 
     return `
-      <div class="message-row ${isMine ? "message-mine" : "message-theirs"}">
+      <div class="message-row ${
+        isMine ? "message-mine" : "message-theirs"
+      }">
+
         <div class="message-bubble">
+
           <p>${escapeHTML(message.text || "")}</p>
+
           <span class="message-time">
             ${escapeHTML(formatTime(message.createdAt))}
-            ${isMine ? '<i class="fa-solid fa-check-double"></i>' : ""}
+            ${isMine
+              ? '<i class="fa-solid fa-check-double"></i>'
+              : ""}
           </span>
+
         </div>
       </div>
     `;
@@ -614,6 +698,7 @@ async function sendMessage(event) {
 
   if (messageSending || !activeChatId) return;
 
+  const chatId = activeChatId;
   const input = $("messageInput");
   const text = input?.value.trim();
 
@@ -621,10 +706,12 @@ async function sendMessage(event) {
 
   messageSending = true;
 
-  input.disabled = true;
+  if (input) {
+    input.disabled = true;
+  }
 
   try {
-    const chatRef = doc(db, "chats", activeChatId);
+    const chatRef = doc(db, "chats", chatId);
 
     const chatSnap = await getDoc(chatRef);
 
@@ -635,7 +722,7 @@ async function sendMessage(event) {
     const chatData = chatSnap.data();
 
     await addDoc(
-      collection(db, "chats", activeChatId, "messages"),
+      collection(db, "chats", chatId, "messages"),
       {
         text,
         senderId: currentUser.uid,
@@ -667,7 +754,13 @@ async function sendMessage(event) {
       unreadCount
     });
 
-    input.value = "";
+    if (activeChatId === chatId) {
+      const currentInput = $("messageInput");
+
+      if (currentInput) {
+        currentInput.value = "";
+      }
+    }
 
   } catch (error) {
     console.error("Send message error:", error);
@@ -675,9 +768,11 @@ async function sendMessage(event) {
   } finally {
     messageSending = false;
 
-    if (input) {
-      input.disabled = false;
-      input.focus();
+    const currentInput = $("messageInput");
+
+    if (currentInput && activeChatId === chatId) {
+      currentInput.disabled = false;
+      currentInput.focus();
     }
   }
 }
@@ -761,7 +856,7 @@ async function startNewChat() {
       otherUserId
     };
 
-    openChat(chat);
+    await openChat(chat);
 
   } catch (error) {
     console.error("New chat error:", error);
@@ -781,6 +876,7 @@ function renderAIMessages() {
   if (pingAIMessages.length === 0) {
     area.innerHTML = `
       <div class="ai-welcome">
+
         <div class="ai-welcome-icon">
           <i class="fa-solid fa-wand-magic-sparkles"></i>
         </div>
@@ -793,6 +889,7 @@ function renderAIMessages() {
         </p>
 
         <span>I'm here to help you!</span>
+
       </div>
     `;
 
@@ -819,6 +916,7 @@ function renderAIMessages() {
         </span>
 
       </div>
+
     </div>
   `).join("");
 
@@ -890,7 +988,6 @@ async function sendAIMessage(event) {
   } finally {
     aiMessageSending = false;
 
-    // Don't overwrite another chat if the user navigated away.
     if (activeChatId === "ping-ai") {
       renderAIMessages();
 
@@ -909,15 +1006,15 @@ async function sendAIMessage(event) {
 // ==========================================
 
 function openAIChat() {
+  console.log("Opening Ping AI...");
+  console.log("Chat container:", chatView);
+  console.log("Welcome screen:", welcomeScreen);
+
+  if (!showChatView()) return;
+
   activeChatId = "ping-ai";
 
-  if (welcomeScreen) welcomeScreen.hidden = true;
-  if (chatView) chatView.hidden = false;
-
-  if (window.innerWidth <= 760) {
-    document.querySelector(".app-container")
-      ?.classList.add("chat-open");
-  }
+  renderChatList();
 
   if (unsubscribeMessages) {
     unsubscribeMessages();
@@ -927,7 +1024,12 @@ function openAIChat() {
   chatView.innerHTML = `
     <header class="conversation-header ai-header">
 
-      <button class="conversation-back" id="backToChats">
+      <button
+        class="conversation-back"
+        id="backToChats"
+        type="button"
+        title="Back to chats"
+      >
         <i class="fa-solid fa-arrow-left"></i>
       </button>
 
@@ -961,15 +1063,22 @@ function openAIChat() {
     </form>
   `;
 
-  $("backToChats").addEventListener("click", closeChat);
+  const backButton = $("backToChats");
+  const messageForm = $("messageForm");
 
-  $("messageForm").addEventListener(
-    "submit",
-    sendAIMessage
-  );
+  if (backButton) {
+    backButton.addEventListener("click", closeChat);
+  }
+
+  if (messageForm) {
+    messageForm.addEventListener("submit", sendAIMessage);
+  }
 
   renderAIMessages();
-  renderChatList();
+
+  $("messageInput")?.focus();
+
+  console.log("Ping AI opened successfully.");
 }
 
 // ==========================================
@@ -986,7 +1095,9 @@ if (searchInput) {
 
 filterButtons.forEach(button => {
   button.addEventListener("click", () => {
-    filterButtons.forEach(item => item.classList.remove("active"));
+    filterButtons.forEach(item => {
+      item.classList.remove("active");
+    });
 
     button.classList.add("active");
 
@@ -1055,8 +1166,15 @@ logoutBtn?.addEventListener("click", async () => {
   if (!confirmed) return;
 
   try {
-    if (unsubscribeChats) unsubscribeChats();
-    if (unsubscribeMessages) unsubscribeMessages();
+    if (unsubscribeChats) {
+      unsubscribeChats();
+      unsubscribeChats = null;
+    }
+
+    if (unsubscribeMessages) {
+      unsubscribeMessages();
+      unsubscribeMessages = null;
+    }
 
     await signOut(auth);
 
